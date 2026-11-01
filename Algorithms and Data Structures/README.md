@@ -361,6 +361,7 @@ Great tutorial: https://codeforces.com/blog/entry/45578.
   * [Three Sequences](https://codeforces.com/contest/1406/problem/D) (NICE, you will get to the idea with paper and pen; think about a rule for b and c, ...)
   * [Oversleeping](https://atcoder.jp/contests/abc193/tasks/abc193_e) (AWESOME, model it as a diophantine equations)
   * [Graph Smoothing](https://atcoder.jp/contests/abc199/tasks/abc199_f) (MIND BLOWING, expected value, matrix exponentiation and graphs)
+  * [DDR King](https://onlinejudge.org/index.php?option=com_onlinejudge&Itemid=8&page=show_problem&category=0&problem=1213) (OMG, for so long I thought this was DP and actually broken (due to uDebug cases) BUT it turns out it was a math problem and a pretty nice one)
 
 # Geometry
 * #### Problems

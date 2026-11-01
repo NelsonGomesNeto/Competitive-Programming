@@ -1,221 +1,151 @@
 #include <bits/stdc++.h>
 #define DEBUG if (0)
 #define DEBUG2 if (0)
-#define DEBUG3 if (0)
 #define lli long long int
 #define ldouble long double
 
 /*
-WARNING! THIS PROBLEM IS BROKEN!
-At https://www.udebug.com/UVa/10272 we get that 7 2 1600 yields "Yes" but if you
-try all arrow combinations, you can only get to 1500!
-So, we clearly need to bend one of the rules.
+Let's divide the scores by 100 for simplicity and keeping things in an int32 :)
+great = floor(c / 4)^2 + 1
+perfect = great * 3
+
+0 <= n, k <= 500
+0 <= m <= 1e7
+
+Let's ignore the k combo requirement for now.
+Consider a comboing with all "great" (min) and all "perfect" (max).
+Two key info:
+  max = min * 3, they have the same parity
+  AND
+  every x is reachable if min <= x <= max and x and min has the same parity :)
+Proof attempt:
+  combo | great | perfect | min | max | all possible
+      1 |     1 |       3 |   1 |   3 | 1 3
+      2 |     1 |       3 |   2 |   6 | 2 4 6
+      3 |     1 |       3 |   3 |   9 | 3 5 7 9
+      4 |     2 |       6 |   5 |  15 | 5 7 9 11 13 15
+      5 |     2 |       6 |   7 |  21 | 7 9 11 13 15 17 19 21
+  The scoring function has a step change every 4 notes.
+  If we flip ANY great by perfect, that note will be worth exactly 3 times.
+  But how can we guarantee that the step change won't make us run out of flips
+  to reach all values?
+  For example,
+    + 2 -> flip 1st
+    + 4 -> flip 1 2
+    + 6 -> 1 2 3
+    + 8 -> 4 1 2
+    +10 -> 4 1 2 3
+    +12 -> 4 5 1 2
+  Well, as long as the previous step sum is bigger than the note after the step:
+  we can always represent the next step with notes from the previous step.
+  In other words, 4*(x^2 + 1) >= (x + 1)^2 + 1
+  Since (3x^2 - 2x + 2) is always >= 0: it's proven \o/.
+
+Now, what about requiring a combo k and multiple combos?
+We can view it as a chain of combos up to k with at least one being k.
+This way, we model the search with just (i, min, max) and prune by min and max.
+
+Wait, how can we guarantee that the merging of combos won't break the property
+that all values between min and max (and same parity) are reachable?
+Because both combos have that property, you can view the merge as a shift.
+For example (it doesn't even need to follow the score function),
+  [2 4 6] + [20 22 24] ->
+    looking at the min at [2 4 6] all of [20 22 24] is shifted by 2 [22 24 26]
+    then, we just add the remaining cases from: [22 24 26 28 30]
+So, (max - min) will increase but the property will remain \o/
+
+To honest, I'm still baffled at how much the pruning is strong. That one I don't
+have a good intuition but it makes sense that bounding the scores is quite
+limiting.
 */
 
-const int kMaxN = 500;
-const int kInf = 1e9;
+const int kMaxK = 500;
 
-std::vector<int> memo_perfect(kMaxN + 1, 0);
-int Perfect(const int c) {
-  const int c4 = c / 4;
-  return (c4 * c4 + 1) * 3;
-}
-std::vector<int> memo_great(kMaxN + 1, 0);
 int Great(const int c) {
   const int c4 = c / 4;
-  return (c4 * c4 + 1);
+  return c4 * c4 + 1;
 }
-void PrecomputeScores() {
-  for (int c = 0; c <= kMaxN; ++c) {
-    memo_great[c] = Great(c);
-    memo_perfect[c] = Perfect(c);
+int Perfect(const int c) { return Great(c) * 3; }
+
+const std::array<int, kMaxK + 1> kMinScoreByCombo = []() {
+  std::array<int, kMaxK + 1> a;
+  a[0] = 0;
+  for (int i = 1; i <= kMaxK; ++i) {
+    a[i] = a[i - 1] + Great(i);
   }
-}
+  return a;
+}();
+const std::array<std::array<int, kMaxK + 1>, kMaxK + 1> kMaxPossibleByRemAndK =
+    []() {
+      std::array<std::array<int, kMaxK + 1>, kMaxK + 1> a;
+      for (int k = 0; k <= kMaxK; ++k) {
+        int score = 0;
+        a[0][k] = 0;
+        for (int i = 1, c = 0; i <= kMaxK; ++i) {
+          ++c;
+          if (c > k) {
+            c = 0;
+          } else {
+            score += Perfect(c);
+          }
+          a[i][k] = score;
+        }
+      }
+      return a;
+    }();
 
 struct TestCase {
   int n, k, m;
 
-  int MaximumScore() {
-    int score = 0;
-    for (int i = 0, c = 0; i < n; ++i) {
-      if (c == k) {
-        c = 0;
-        continue;
-      }
-      ++c;
-      score += Perfect(c);
+  int it = 0;
+  bool Search(const int i, const int min, const int max) {
+    ++it;
+    // std::println("\t{} {} {} {}", c, i, min, max);
+    // Reachable
+    if (m >= min && m <= max && ((m & 1) == (min & 1))) return true;
+    // Unreachable
+    if (i >= n) return false;
+    if (min > m) return false;
+    if (max + kMaxPossibleByRemAndK[n - i - 1][k] < m) return false;
+
+    // Try all combos :)
+    // The prunes above are INCREDIBLE! I'm talking less than O(100) Search
+    // calls regardless of the answer!
+    for (int nc = std::min(n - i - 1, k); nc >= 0; --nc) {
+      const bool ans = Search(i + nc + 1, min + kMinScoreByCombo[nc],
+                              max + 3 * kMinScoreByCombo[nc]);
+      if (ans) return true;
     }
-    return score;
-  }
-
-  std::vector<std::vector<int>> memo_max_score;
-  void PrecomputeMaxScore() {
-    memo_max_score.resize(n + 1, std::vector<int>(k + 1, 0));
-    for (int start_c = 0; start_c <= k; ++start_c) {
-      for (int i = 0, c = start_c, score = 0; i < n; ++i) {
-        if (c == k) {
-          c = 0;
-          memo_max_score[i + 1][start_c] = score;
-          continue;
-        }
-        ++c;
-        score += Perfect(c);
-        memo_max_score[i + 1][start_c] = score;
-      }
-    }
-  }
-  std::vector<int> memo_min_score;
-  void PrecomputeMinScore() {
-    memo_min_score.resize(k + 1, 0);
-    for (int start_c = 0; start_c <= k; ++start_c) {
-      int& score = memo_min_score[start_c];
-      for (int c = start_c; c < k; ++c) {
-        score += Great(c + 1);
-      }
-    }
-  }
-
-  enum Action { kNothing, kGreat, kPerfect };
-  struct State {
-    int i, c, score;
-    bool done;
-    bool operator<(const State& other) const {
-      return done < other.done || (done == other.done && score < other.score);
-    }
-  };
-  std::vector<std::vector<std::array<bool, 4>>> visited;
-  bool Dijkstra() {
-    visited.resize(n,
-                   std::vector<std::array<bool, 4>>(
-                       k + 1, std::array<bool, 4>{false, false, false, false}));
-    // bool& visited_this_state = visited[0][0][0][0];
-    std::priority_queue<State> pq;
-    pq.emplace(0, 0, 0, false);
-    int hehe = 0, min_dist = 1e9;
-    bool below = false, above = false;
-    while (!pq.empty()) {
-      const auto [i, c, score, done] = pq.top();
-      pq.pop();
-
-      if (i == n) {
-        DEBUG3 std::println("finished {} {} {}", score, m, m - score);
-        if (n > 100) {
-          if (done && ((score & 1) == (m & 1))) {
-            if (score < m) below = true;
-            if (score > m) above = true;
-            if (below && above) return true;
-          }
-        }
-        if (done && score == m) {
-          // DEBUG std::cout << "\t" << seq << "\n";
-          return true;
-        }
-        continue;
-      }
-      if (score > m) continue;
-      if (!done && c + (n - i) < k) continue;
-      if (!done && score + memo_min_score[c] > m) continue;
-      if (score + memo_max_score[n - i][c] < m) continue;
-
-      if (n > 100) {
-        bool& visited_this_state = visited[i][c][(done << 1) | (score & 1)];
-        if (visited_this_state) continue;
-        visited_this_state = true;
-      }
-
-      if (i > hehe || m - score < min_dist) {
-        hehe = i;
-        min_dist = std::min(min_dist, m - score);
-        DEBUG2 std::println("\t{} {} {} {} | {} {}", i, c, score, done,
-                            memo_max_score[n - i][c], memo_min_score[c]);
-      }
-
-      auto TryAdd = [&](const int new_c, const Action action) {
-        const int new_score = score + [new_c, action]() {
-          switch (action) {
-            case kNothing:
-              return 0;
-            case kGreat:
-              return memo_great[new_c];
-            case kPerfect:
-            default:
-              return memo_perfect[new_c];
-          }
-        }();
-        const int new_i = i + 1;
-        const bool new_done = (new_c == k) || done;
-        DEBUG3 if (new_i == n && new_done) {
-          std::println("here {} {} {}", new_score, m, m - new_score);
-        }
-        if (new_i == n && new_done && ((new_score & 1) == (m & 1))) {
-        } else {
-          if (new_score > m) return;
-          if (!new_done && new_c + (n - new_i) < k) return;
-          if (!new_done && new_score + memo_min_score[new_c] > m) return;
-          if (new_score + memo_max_score[n - new_i][new_c] < m) return;
-        }
-        pq.emplace(new_i, new_c, new_score, new_done);
-      };
-
-      if (c + 1 <= k) {
-        TryAdd(c + 1, kPerfect);
-        TryAdd(c + 1, kGreat);
-      }
-
-      TryAdd(0, kNothing);
-    }
-
-    DEBUG3 {
-      // for (int i = 0; i < n; ++i) {
-      //   auto& visits = visited[i][i][false];
-      //   auto [min_it, max_it] =
-      //       std::minmax_element(visits.begin(), visits.end());
-      //   int mini = visits.empty() ? -1 : *min_it,
-      //       maxi = visits.empty() ? -1 : *max_it;
-      //   std::println("size at i={}, c={}: {} | {} {}", i, i,
-      //                visited[i][i][false].size(), mini, maxi);
-      // }
-    }
-
     return false;
   }
-
+  bool Search() {
+    return Search(k, kMinScoreByCombo[k], 3 * kMinScoreByCombo[k]);
+  }
+  bool Solve() {
+    if (k > n || m % 100 != 0) return false;
+    if (n == 0 || k == 0) return m == 0;
+    m /= 100;
+    const bool ans = Search();
+    return ans;
+  }
   bool Run() {
     if (!(std::cin >> n >> k >> m)) return false;
-
-    if (m % 100 != 0) {
-      std::cout << "No\n";
-      return true;
-    }
-    m /= 100;
-
-    // The scores alternate between even and odd. So, for n=k=500, it's totaly
-    // expected that we can't control the parity of numbers.
-    const lli max_score = MaximumScore();
-    if (m > max_score) {
-      std::cout << "No\n";
-      return true;
-    }
-    DEBUG {
-      std::cout << "\t" << max_score << "\n";
-      std::fflush(stdout);
-    }
-
-    PrecomputeMaxScore();
-    PrecomputeMinScore();
-    PrecomputeScores();
-
-    const bool ans = Dijkstra();
-    std::cout << (ans ? "Yes\n" : "No\n");
-
+    const bool ans = Solve();
+    DEBUG std::cout << n << " " << k << " " << m << "\n";
+    DEBUG2 std::cout << "\tit: " << it << "\n";
+    std::cout << (ans ? "Yes" : "No") << "\n";
+    // std::println("{}", (ans ? "Yes" : "No"));
     return true;
   }
 };
 TestCase test_case;
 
 int main() {
-  // std::ios::sync_with_stdio(false);
-  // std::cin.tie(nullptr);
+  DEBUG {}
+  else {
+    std::ios::sync_with_stdio(false);
+    std::cin.tie(nullptr);
+  }
 
   int test_cases;
   std::cin >> test_cases;
