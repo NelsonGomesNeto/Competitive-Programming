@@ -7,12 +7,12 @@ var stdout: *std.Io.Writer = undefined;
 var stdin_buffer: [4096]u8 = undefined;
 var stdin: *std.Io.Reader = undefined;
 
-pub fn print(comptime format: []const u8, args: anytype) void {
+fn print(comptime format: []const u8, args: anytype) void {
     stdout.print(format, args) catch unreachable;
     stdout.flush() catch unreachable;
 }
 
-pub fn parseInt(comptime T: type, string: []const u8) T {
+fn parseInt(comptime T: type, string: []const u8) T {
     return std.fmt.parseInt(T, string, 10) catch unreachable;
 }
 
