@@ -48,8 +48,11 @@ pub fn main(init: std.process.Init) !void {
     // }) catch unreachable;
     // defer gpa.free(to_string);
 
-    const a = Pudding{ .a = 343, .b = 117 };
-    print("pudding: {f}", .{a});
+    // const a = Pudding{ .a = 343, .b = 117 };
+    // print("pudding: {f}", .{a});
+    for (0.., 0..3) |i, j| {
+        print("{d} {d}\n", .{ i, j });
+    }
 
     // var array = try readArray(io, gpa);
     // defer gpa.free(array);
