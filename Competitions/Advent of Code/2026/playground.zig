@@ -23,7 +23,7 @@ const Pudding = struct {
     b: i32 = 1,
 
     pub fn format(
-        self: Self,
+        self: *const Self,
         writer: *std.Io.Writer,
     ) !void {
         try writer.print("a: {d}, b: {d}", .{ self.a, self.b });

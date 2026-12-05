@@ -36,7 +36,7 @@ bool valid = [&]() {
 ```
 And Zig makes that SO much simpler:
 ```zig
-const valid for (...) {
+const valid = for (...) {
   if (...) break false;
 } else true;
 // use `valid`
