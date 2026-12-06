@@ -8,6 +8,6 @@ compiler optimizations. But a simple "if" to avoid bruting every rotation got
 it down to 300ms before compiler optimizations \o/.
 
 All the usize <-> i32 casting on Zig is a bit boring but I get that making it
-more explicit is safer.
-The for loop with return value is AWESOME.
+more explicit is safer.\
+The for loop with return value is AWESOME.\
 Ramping on Zig has been incredibly fast.
