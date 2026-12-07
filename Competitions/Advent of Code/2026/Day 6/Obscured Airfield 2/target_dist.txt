@@ -1,0 +1,16 @@
+The light with ID 1 goes at coordinates 47,30.
+The light with ID 2 goes at coordinates 29,59.
+The light with ID 3 goes at coordinates 56,35.
+
+2-1 | -18, 29
+3-2 |  27,-24
+3-1 |   9,  5
+
+1: {13, 36} -> {47, 30}
+2: {31,  7} -> {29, 59}
+2026: {14, 18} -> {48, 12}
+	required_pieces: { .{ .i = 13, .j = 36 }, .{ .i = 31, .j = 7 }, .{ .i = 4, .j = 31 } }
+	2-1: 18 -29
+	3-2: -27 24
+	3-1: -9 -5
+	target (2026): .{ .i = 14, .j = 18 }
