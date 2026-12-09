@@ -7,12 +7,12 @@ var stdout: *std.Io.Writer = undefined;
 var stdin_buffer: [4096]u8 = undefined;
 var stdin: *std.Io.Reader = undefined;
 
-fn print(comptime format: []const u8, args: anytype) void {
+pub fn print(comptime format: []const u8, args: anytype) void {
     stdout.print(format, args) catch unreachable;
     stdout.flush() catch unreachable;
 }
 
-fn parseInt(comptime T: type, string: []const u8) T {
+pub fn parseInt(comptime T: type, string: []const u8) T {
     return std.fmt.parseInt(T, string, 10) catch unreachable;
 }
 
@@ -23,7 +23,7 @@ const Pudding = struct {
     b: i32 = 1,
 
     pub fn format(
-        self: Self,
+        self: *const Self,
         writer: *std.Io.Writer,
     ) !void {
         try writer.print("a: {d}, b: {d}", .{ self.a, self.b });
@@ -48,8 +48,11 @@ pub fn main(init: std.process.Init) !void {
     // }) catch unreachable;
     // defer gpa.free(to_string);
 
-    const a = Pudding{ .a = 343, .b = 117 };
-    print("pudding: {f}", .{a});
+    // const a = Pudding{ .a = 343, .b = 117 };
+    // print("pudding: {f}", .{a});
+    for (0.., 0..3) |i, j| {
+        print("{d} {d}\n", .{ i, j });
+    }
 
     // var array = try readArray(io, gpa);
     // defer gpa.free(array);
