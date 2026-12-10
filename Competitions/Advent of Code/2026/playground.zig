@@ -50,9 +50,17 @@ pub fn main(init: std.process.Init) !void {
 
     // const a = Pudding{ .a = 343, .b = 117 };
     // print("pudding: {f}", .{a});
-    for (0.., 0..3) |i, j| {
-        print("{d} {d}\n", .{ i, j });
+    const start_i: usize = 2;
+    const start_j: usize = 2;
+    const n: usize = 5;
+    const m: usize = 5;
+    for (start_i - @min(start_i, 1)..start_i + @min(n - start_i, 2)) |i| {
+        for (start_j - @min(start_j, 1)..start_j + @min(m - start_j, 2)) |j| {
+            print("{d} {d}\n", .{ i, j });
+        }
     }
+    // for (0.., 0..3) |i, j| {
+    // }
 
     // var array = try readArray(io, gpa);
     // defer gpa.free(array);
