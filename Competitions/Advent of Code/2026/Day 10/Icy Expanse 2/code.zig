@@ -110,8 +110,8 @@ const Region = struct {
 
         fn comp(_: void, a: State, b: State) std.math.Order {
             return std.math.order(
-                @as(i32, @intCast(a.dist)) - @as(i32, @intCast(a.rem)),
-                @as(i32, @intCast(b.dist)) - @as(i32, @intCast(b.rem)),
+                @as(i32, @intCast(a.dist)) + @as(i32, @intCast(a.rem)),
+                @as(i32, @intCast(b.dist)) + @as(i32, @intCast(b.rem)),
             );
             // if (a.dist == b.dist) return std.math.order(a.rem, b.rem);
             // return std.math.order(a.dist, b.dist);
@@ -144,28 +144,73 @@ const Region = struct {
             0,
             self.getRem(start_robots),
         ));
-        var visited = std.AutoHashMap(u64, void).init(self.gpa);
+        // var visited = std.AutoHashMap(u64, void).init(self.gpa);
+        var visited = std.StringHashMap(usize).init(self.gpa);
         defer visited.deinit();
+        defer {
+            var it = visited.keyIterator();
+            while (it.next()) |key| {
+                self.gpa.free(key.*);
+            }
+        }
         const tmp_robots = try self.gpa.dupe(Pos, start_robots);
         defer self.gpa.free(tmp_robots);
+        var best_dist: usize = 99999999;
+        var best_sum: usize = 99999999;
+        var best_repeat: usize = 0;
+        var iterations: usize = 0;
         while (pq.pop()) |const_state| {
+            iterations += 1;
+            if (iterations % 1000000 == 0) {
+                print("iterations: {}\n", .{iterations});
+            }
+            // TODO: How to find the optimal answer without guessing this?
+            // I must be missing something.
+            if (iterations > 3e7) {
+                break;
+            }
             var state = const_state;
             defer state.deinit();
             const robots = state.robots;
             const dist = state.dist;
-            if (self.allFinished(robots)) {
-                return dist;
+            const rem = state.rem;
+            if (dist + rem < best_sum) {
+                best_sum = dist + rem;
+                print("rem: {} | dist: {}\n", .{ rem, dist });
             }
-            const hash = hashRobots(robots);
-            const it = try visited.getOrPut(hash);
+            if (rem == 0) {
+                if (dist < best_dist) {
+                    best_dist = dist;
+                    best_repeat = 0;
+                    iterations = 0;
+                } else {
+                    best_repeat += 1;
+                    print("best: {} | dist: {} | cnt: {}\n", .{
+                        best_dist,
+                        dist,
+                        best_repeat,
+                    });
+                }
+                if (best_repeat == 10) break;
+                // return dist;
+                continue;
+            }
+            if (dist >= best_dist) continue;
+            // const hash = hashRobots(robots);
+            const key = try self.gpa.dupe(u8, std.mem.sliceAsBytes(robots));
+            const it = try visited.getOrPut(key);
             // print("{any} | {} {} | {} {}\n", .{
             //     robots,
-            //     state.rem,
+            //     rem,
             //     dist,
             //     hash,
             //     it.found_existing,
             // });
-            if (it.found_existing) continue;
+            if (it.found_existing) {
+                self.gpa.free(key);
+                if (it.value_ptr.* <= dist) continue;
+            }
+            it.value_ptr.* = dist;
             while (visited.count() > max_visited) {
                 var key_it = visited.keyIterator();
                 _ = visited.remove(key_it.next().?.*);
@@ -194,7 +239,8 @@ const Region = struct {
                 @memcpy(robots, tmp_robots);
             }
         }
-        unreachable;
+        // unreachable;
+        return best_dist;
     }
 
     const SingleState = struct {
