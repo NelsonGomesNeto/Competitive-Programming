@@ -16,58 +16,19 @@ pub fn parseInt(comptime T: type, string: []const u8) T {
     return std.fmt.parseInt(T, string, 10) catch unreachable;
 }
 
-const inf: usize = std.math.maxInt(usize);
-
 const alpha_size = 256;
+// TODO: replace these by struct/enum!
 const dir_count = 4;
+// up, right, down, left
 const dir_i: [dir_count]i32 = .{ -1, 0, 1, 0 };
 const dir_j: [dir_count]i32 = .{ 0, 1, 0, -1 };
 
 const Pos = struct {
+    const Self = @This();
     i: usize,
     j: usize,
     fn init(i: usize, j: usize) Pos {
         return .{ .i = i, .j = j };
-    }
-};
-
-const Edge = struct {
-    i: usize,
-    j: usize,
-    zi: usize,
-    zj: usize,
-    d: usize,
-    fn init(i: usize, j: usize, zi: usize, zj: usize, d: usize) Edge {
-        return .{ .i = i, .j = j, .zi = zi, .zj = zj, .d = d };
-    }
-};
-
-const DjState = struct {
-    i: usize,
-    j: usize,
-    zi: usize,
-    zj: usize,
-    sborder: usize,
-    d: usize,
-    fn init(
-        i: usize,
-        j: usize,
-        zi: usize,
-        zj: usize,
-        sborder: usize,
-        d: usize,
-    ) DjState {
-        return .{
-            .i = i,
-            .j = j,
-            .zi = zi,
-            .zj = zj,
-            .sborder = sborder,
-            .d = d,
-        };
-    }
-    fn less(_: void, a: DjState, b: DjState) std.math.Order {
-        return std.math.order(a.d, b.d);
     }
 };
 
@@ -78,8 +39,7 @@ const Schematic = struct {
     n: usize,
     rooms: []u8,
     maps_by_room: [][][][]u8,
-    border_by_pos: []usize,
-    all_borders: []Pos,
+    border_by_dir: [4]Pos,
 
     fn init(gpa: Allocator, input: []const u8) !Schematic {
         var lines_it = std.mem.tokenizeScalar(u8, input, '\n');
@@ -88,10 +48,10 @@ const Schematic = struct {
         // ignore "\n"
         const n = lines_it.next().?.len;
 
-        const maps_by_room = try gpa.alloc([][][]u8, alpha_size);
+        lines_it.reset();
+        var maps_by_room = try gpa.alloc([][][]u8, alpha_size);
         var rooms = std.ArrayList(u8).empty;
         defer rooms.deinit(gpa);
-        lines_it.reset();
         while (lines_it.next()) |room_line| {
             const room = room_line[room_line.len - 3];
             try rooms.append(gpa, room);
@@ -109,30 +69,18 @@ const Schematic = struct {
             }
         }
 
-        var border_by_pos = try gpa.alloc(usize, n * n);
-        @memset(border_by_pos, std.math.maxInt(usize));
-        var all_borders = std.ArrayList(Pos).empty;
-        defer all_borders.deinit(gpa);
-        for (0..n) |i| {
-            border_by_pos[i * n + 0] = all_borders.items.len;
-            try all_borders.append(gpa, .init(i, 0));
-            border_by_pos[i * n + n - 1] = all_borders.items.len;
-            try all_borders.append(gpa, .init(i, n - 1));
-        }
-        for (1..n - 1) |j| {
-            border_by_pos[0 * n + j] = all_borders.items.len;
-            try all_borders.append(gpa, .init(0, j));
-            border_by_pos[(n - 1) * n + j] = all_borders.items.len;
-            try all_borders.append(gpa, .init(n - 1, j));
-        }
-
+        const mid = n / 2;
         return .{
             .gpa = gpa,
             .n = n,
             .rooms = try rooms.toOwnedSlice(gpa),
             .maps_by_room = maps_by_room,
-            .all_borders = try all_borders.toOwnedSlice(gpa),
-            .border_by_pos = border_by_pos,
+            .border_by_dir = .{
+                .init(0, mid),
+                .init(mid, n - 1),
+                .init(n - 1, mid),
+                .init(mid, 0),
+            },
         };
     }
 
@@ -149,8 +97,6 @@ const Schematic = struct {
         }
         self.gpa.free(self.maps_by_room);
         self.gpa.free(self.rooms);
-        self.gpa.free(self.all_borders);
-        self.gpa.free(self.border_by_pos);
         self.* = undefined;
     }
 
@@ -170,289 +116,6 @@ const Schematic = struct {
             }
             try writer.print("\n\n", .{});
         }
-    }
-
-    const DistByRoomBorderZBorderPos = [][][][]usize;
-    const EdgesByRoomPosBorder = [][][]std.ArrayList(Edge);
-    fn fillGraph(
-        self: *const Self,
-        // TODO: optimize these indexes to smaller uints?
-        is_mundane: usize,
-        dist_memo: DistByRoomBorderZBorderPos,
-        graph: EdgesByRoomPosBorder,
-    ) !void {
-        const n = self.n;
-        const gpa = self.gpa;
-        for (graph) |gi| {
-            for (gi) |gj| {
-                for (gj) |*gk| gk.clearRetainingCapacity();
-            }
-        }
-        for (self.rooms) |room| {
-            const map = self.maps_by_room[room][is_mundane];
-            for (0..n) |i| {
-                for (0..n) |j| {
-                    const ij = i * n + j;
-                    if (is_mundane != 0) {
-                        for (dir_i, dir_j) |di, dj| {
-                            const idi = @as(i32, @intCast(i)) + di;
-                            const jdj = @as(i32, @intCast(j)) + dj;
-                            const out_of_bounds = ( //
-                                idi < 0 or jdj < 0 //
-                                or idi >= n or jdj >= n);
-                            if (out_of_bounds) continue;
-                            const ni: usize = @intCast(idi);
-                            const nj: usize = @intCast(jdj);
-                            if (map[ni][nj] == '#') continue;
-                            // first recursion, just make it shortcut to a
-                            // target border
-                            const zi: usize = 0;
-                            const zj: usize = n - 1;
-                            const zizj = zi * n + zj;
-                            const zborder = self.border_by_pos[zizj];
-                            const d: usize = 1;
-                            try graph[room][ij][zborder].append(
-                                gpa,
-                                .init(ni, nj, zi, zj, d),
-                            );
-                        }
-                        continue;
-                    }
-                    // try all borders from `aroom` to `broom`.
-                    for (self.all_borders) |sbor| {
-                        const ar = map[i][j];
-                        const a = self.maps_by_room[ar][0];
-                        if (a[sbor.i][sbor.j] == '#') continue;
-                        const sisj = sbor.i * n + sbor.j;
-                        const sborp = self.border_by_pos[sisj];
-                        for (self.all_borders) |zbor| {
-                            if (a[zbor.i][zbor.j] == '#') continue;
-                            for (dir_i, dir_j) |di, dj| {
-                                var cidi = @as(i32, @intCast(zbor.i)) + di;
-                                var cjdj = @as(i32, @intCast(zbor.j)) + dj;
-                                var flipped = false;
-                                if (cidi < 0) {
-                                    cidi = @intCast(n - 1);
-                                    flipped = true;
-                                }
-                                if (cjdj < 0) {
-                                    cjdj = @intCast(n - 1);
-                                    flipped = true;
-                                }
-                                if (cidi >= n) {
-                                    cidi = 0;
-                                    flipped = true;
-                                }
-                                if (cjdj >= n) {
-                                    cjdj = 0;
-                                    flipped = true;
-                                }
-                                if (!flipped) continue;
-                                const still_border = ( //
-                                    cidi == 0 or cidi == n - 1 //
-                                    or cjdj == 0 or cjdj == n - 1);
-                                if (!still_border) continue;
-                                const ci: usize = @intCast(cidi);
-                                const cj: usize = @intCast(cjdj);
-
-                                const idi = @as(i32, @intCast(i)) + di;
-                                const jdj = @as(i32, @intCast(j)) + dj;
-                                const out_of_bounds = ( //
-                                    idi < 0 or jdj < 0 //
-                                    or idi >= n or jdj >= n);
-                                if (out_of_bounds) continue;
-                                const ni: usize = @intCast(idi);
-                                const nj: usize = @intCast(jdj);
-
-                                const br = map[ni][nj];
-                                const b = self.maps_by_room[br][0];
-                                if (b[ci][cj] == '#') continue;
-
-                                const zizj = zbor.i * n + zbor.j;
-                                const zborp = self.border_by_pos[zizj];
-                                const d = dist_memo[ar][sborp][zborp][zizj];
-                                if (d == inf) continue;
-                                try graph[room][ij][sborp].append(
-                                    gpa,
-                                    .init(ni, nj, ci, cj, d + 1),
-                                );
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    const DijkstraQueue = std.PriorityQueue(DjState, void, DjState.less);
-    fn dijkstra(
-        self: *const Self,
-        first_recursion: bool,
-        room: u8,
-        start: Pos,
-        graph: EdgesByRoomPosBorder,
-        pq: *DijkstraQueue,
-        dist_memo: DistByRoomBorderZBorderPos,
-    ) !void {
-        const n = self.n;
-        const startistartj = start.i * n + start.j;
-        const gpa = self.gpa;
-        const sborder = self.border_by_pos[start.i * n + start.j];
-        var memo = dist_memo[room][sborder];
-        if (first_recursion) {
-            const zi: usize = 0;
-            const zj: usize = n - 1;
-            const zizj = zi * n + zj;
-            // this needs to be different from below because in this case we
-            // have no internal positions. Just start.i and start.j.
-            const zborder = self.border_by_pos[zizj];
-            try pq.push(gpa, .init(start.i, start.j, zi, zj, sborder, 0));
-            memo[zborder][startistartj] = 0;
-        } else {
-            const zroom = self.maps_by_room[room][0][start.i][start.j];
-            const map = self.maps_by_room[zroom][1];
-            for (self.all_borders) |pos| {
-                const zi = pos.i;
-                const zj = pos.j;
-                if (map[zi][zj] == '#') continue;
-                const zizj = zi * n + zj;
-                const zborder = self.border_by_pos[zizj];
-                try pq.push(
-                    gpa,
-                    .init(start.i, start.j, zi, zj, sborder, 0),
-                );
-                memo[zborder][startistartj] = 0;
-            }
-        }
-        while (pq.pop()) |state| {
-            const i = state.i;
-            const j = state.j;
-            const ij = i * n + j;
-            const zi = state.zi;
-            const zj = state.zj;
-            const border = self.border_by_pos[zi * n + zj];
-            const d = state.d;
-            // print("{} {} {} | {} {} {} || {} {}\n", .{ sborder, i, j, zi, zj, border, d, memo[sborder][border][ij] });
-
-            for (graph[room][ij][border].items) |edge| {
-                const ninj = edge.i * n + edge.j;
-                const zborder = self.border_by_pos[edge.zi * n + edge.zj];
-                const newd = d + edge.d;
-                if (newd >= memo[zborder][ninj]) continue;
-                memo[zborder][ninj] = newd;
-                try pq.push(gpa, .init(
-                    edge.i,
-                    edge.j,
-                    edge.zi,
-                    edge.zj,
-                    sborder,
-                    newd,
-                ));
-            }
-        }
-    }
-    fn recursiveDijkstra(
-        self: *const Self,
-        sroom: u8,
-        recursion_limit: usize,
-    ) !usize {
-        const gpa = self.gpa;
-        const n = self.n;
-        const maps_by_room = self.maps_by_room;
-        var pq = DijkstraQueue.empty;
-        defer pq.deinit(gpa);
-        var starts = std.ArrayList(Pos).empty;
-        defer starts.deinit(gpa);
-        const dist_memo: DistByRoomBorderZBorderPos = try gpa.alloc(
-            [][][]usize,
-            alpha_size,
-        );
-        defer {
-            for (dist_memo) |by_border| {
-                for (by_border) |by_zborder| {
-                    for (by_zborder) |by_pos| {
-                        gpa.free(by_pos);
-                    }
-                    gpa.free(by_zborder);
-                }
-                gpa.free(by_border);
-            }
-            gpa.free(dist_memo);
-        }
-        for (dist_memo) |*by_border| {
-            by_border.* = try gpa.alloc([][]usize, self.all_borders.len);
-            for (by_border.*) |*by_zborder| {
-                by_zborder.* = try gpa.alloc([]usize, self.all_borders.len);
-                for (by_zborder.*) |*by_pos| {
-                    by_pos.* = try gpa.alloc(usize, n * n);
-                }
-            }
-        }
-        const graph: EdgesByRoomPosBorder = try gpa.alloc(
-            [][]std.ArrayList(Edge),
-            alpha_size,
-        );
-        defer {
-            for (graph) |gi| {
-                for (gi) |gj| {
-                    for (gj) |*gk| gk.deinit(gpa);
-                    gpa.free(gj);
-                }
-                gpa.free(gi);
-            }
-            gpa.free(graph);
-        }
-        for (graph) |*gi| {
-            gi.* = try gpa.alloc([]std.ArrayList(Edge), n * n);
-            for (gi.*) |*gj| {
-                gj.* = try gpa.alloc(std.ArrayList(Edge), self.all_borders.len);
-                @memset(gj.*, .empty);
-            }
-        }
-        for (0..recursion_limit) |ri| {
-            const is_mundane: usize = if (ri == 0) 1 else 0;
-            try self.fillGraph(is_mundane, dist_memo, graph);
-            for (self.rooms) |room| {
-                const map = maps_by_room[room][is_mundane];
-                for (dist_memo[room]) |memoi| {
-                    for (memoi) |memoj| {
-                        @memset(memoj, inf);
-                    }
-                }
-                starts.clearRetainingCapacity();
-                for (self.all_borders) |pos| {
-                    const i = pos.i;
-                    const j = pos.j;
-                    if (map[i][j] != '#') try starts.append(gpa, pos);
-                }
-                for (starts.items) |start| {
-                    try self.dijkstra(
-                        ri == 0,
-                        room,
-                        start,
-                        graph,
-                        &pq,
-                        dist_memo,
-                    );
-                }
-            }
-        }
-        var ans: usize = std.math.maxInt(usize);
-        for (0..n) |i| {
-            const ij = i * n + 0;
-            const sborder = self.border_by_pos[ij];
-            for (0..n) |ti| {
-                const titj = ti * n + n - 1;
-                for (0..n) |zi| {
-                    const zizj = zi * n + n - 1;
-                    const zborder = self.border_by_pos[zizj];
-                    const d = dist_memo[sroom][sborder][zborder][titj];
-                    if (d > 1000) continue;
-                    // print("\t{} {} {} | {}\n", .{ i, zi, ti, d });
-                    ans = @min(ans, d);
-                }
-            }
-        }
-        return ans;
     }
 
     fn getCell(
@@ -480,6 +143,7 @@ const Schematic = struct {
         return self.maps_by_room[room][1][i][j];
     }
     fn recursivePrint(self: *const Self, room: u8, recursion_limit: usize) void {
+        print("recursivePrint({}):\n", .{recursion_limit});
         const n = self.n;
         const final_n = std.math.pow(usize, n, recursion_limit);
         for (0..final_n) |i| {
@@ -488,6 +152,281 @@ const Schematic = struct {
             }
             print("\n", .{});
         }
+    }
+
+    fn dfs(hehe: [][]u8, done: [][]bool, i: usize, j: usize, d: usize) bool {
+        const is_border = i == 0 or j == 0 or i == hehe.len - 1 or j == hehe.len - 1;
+        if (done[i][j]) return false;
+        done[i][j] = true;
+        if (is_border and d > 0) {
+            hehe[i][j] = 'O';
+            return true;
+        }
+        for (dir_i, dir_j) |di, dj| {
+            const ii = @as(i32, @intCast(i)) + di;
+            const jj = @as(i32, @intCast(j)) + dj;
+            if (ii < 0 or jj < 0 or ii >= hehe.len or jj >= hehe.len) continue;
+            const ni = @as(usize, @intCast(ii));
+            const nj = @as(usize, @intCast(jj));
+            if (hehe[ni][nj] == '#') continue;
+            if (dfs(hehe, done, ni, nj, d + 1)) {
+                hehe[i][j] = 'O';
+                return true;
+            }
+        }
+        return false;
+    }
+    fn playground(self: *const Self) !void {
+        const gpa = self.gpa;
+        const n = self.n;
+        const recursion_limit = 2;
+        const total_size = std.math.pow(usize, n, recursion_limit);
+        // const maps_by_room = self.maps_by_room;
+        for (self.rooms) |room| {
+            print("room: {c}\n", .{room});
+            const hehe = try gpa.alloc([]u8, total_size);
+            for (hehe, 0..) |*line, i| {
+                line.* = try gpa.alloc(u8, total_size);
+                for (line.*, 0..) |*c, j| {
+                    c.* = self.getCell(room, i, j, recursion_limit);
+                }
+            }
+            defer {
+                for (hehe) |line| gpa.free(line);
+                gpa.free(hehe);
+            }
+            const done = try gpa.alloc([]bool, total_size);
+            for (done) |*line| {
+                line.* = try gpa.alloc(bool, total_size);
+            }
+            defer {
+                for (done) |line| gpa.free(line);
+                gpa.free(done);
+            }
+            for (hehe, 0..) |line, i| {
+                for (line, 0..) |*c, j| {
+                    const is_border = i == 0 or j == 0 or i == hehe.len - 1 or j == hehe.len - 1;
+                    if (!is_border) continue;
+                    if (c.* == '.' and dfs(hehe, done, i, j, 0)) {
+                        c.* = 'O';
+                    }
+                }
+            }
+            for (hehe, 0..) |line, i| {
+                for (line, 0..) |c, j| {
+                    const is_border = i == 0 or j == 0 or i == hehe.len - 1 or j == hehe.len - 1;
+                    if (!is_border) continue;
+                    if (c != 'O') continue;
+                    const mid = total_size / 2;
+                    if (i == 0 and j == mid) continue;
+                    if (i == total_size - 1 and j == mid) continue;
+                    if (i == mid and j == 0) continue;
+                    if (i == mid and j == total_size - 1) continue;
+                    unreachable;
+                }
+            }
+            for (hehe) |line| {
+                print("{s}\n", .{line});
+            }
+            print("{c:-<79}\n", .{'-'});
+        }
+    }
+
+    const DistMemoKey = struct {
+        recursion: usize,
+        room: u8,
+        start_side: usize,
+        final_side: usize,
+        final_pos: Pos,
+        fn init(
+            recursion: usize,
+            room: u8,
+            start_side: usize,
+            final_side: usize,
+            final_pos: Pos,
+        ) DistMemoKey {
+            return .{
+                .recursion = recursion,
+                .room = room,
+                .start_side = start_side,
+                .final_side = final_side,
+                .final_pos = final_pos,
+            };
+        }
+    };
+    const DistMemo = std.AutoHashMap(DistMemoKey, usize);
+    const GraphKey = struct {
+        recursion: usize,
+        room: u8,
+        side: usize,
+        pos: Pos,
+        fn init(recursion: usize, room: u8, side: usize, pos: Pos) GraphKey {
+            return .{
+                .recursion = recursion,
+                .room = room,
+                .side = side,
+                .pos = pos,
+            };
+        }
+    };
+    const Edge = struct {
+        dist: usize,
+        side: usize,
+        pos: Pos,
+        fn init(dist: usize, side: usize, pos: Pos) Edge {
+            return .{ .dist = dist, .side = side, .pos = pos };
+        }
+    };
+    const Graph = std.AutoHashMap(GraphKey, std.ArrayList(Edge));
+    const DijkstraState = struct {
+        dist: usize,
+        side: usize,
+        pos: Pos,
+        fn init(dist: usize, side: usize, pos: Pos) DijkstraState {
+            return .{ .dist = dist, .side = side, .pos = pos };
+        }
+        fn less(_: void, a: DijkstraState, b: DijkstraState) std.math.Order {
+            return std.math.order(a.dist, b.dist);
+        }
+    };
+    fn dijkstra(
+        self: *const Self,
+        recursion: usize,
+        room: u8,
+        start_side: usize,
+        start_pos: Pos,
+        graph: *Graph,
+        dist_memo: *DistMemo,
+    ) !void {
+        const gpa = self.gpa;
+        var pq = std.PriorityQueue(
+            DijkstraState,
+            void,
+            DijkstraState.less,
+        ).empty;
+        try pq.push(gpa, .init(0, start_side, start_pos));
+        try dist_memo.put(
+            .init(recursion, room, start_side, start_side, start_pos),
+            0,
+        );
+        defer pq.deinit(gpa);
+        while (pq.pop()) |state| {
+            const dist = state.dist;
+            const side = state.side;
+            const pos = state.pos;
+            const edges = graph.get(
+                .init(recursion, room, side, pos),
+            ) orelse continue;
+            for (edges.items) |edge| {
+                const new_dist = dist + edge.dist;
+                const it = try dist_memo.getOrPut(
+                    .init(recursion, room, start_side, edge.side, edge.pos),
+                );
+                if (it.found_existing and it.value_ptr.* <= new_dist) continue;
+                it.value_ptr.* = new_dist;
+                try pq.push(gpa, .init(new_dist, edge.side, edge.pos));
+            }
+        }
+    }
+    fn buildGraph(
+        self: *const Self,
+        recursion: usize,
+        room: u8,
+        graph: *Graph,
+        dist_memo: *DistMemo,
+    ) !void {
+        const gpa = self.gpa;
+        const n = self.n;
+        const is_mundane: usize = if (recursion == 0) 1 else 0;
+        const map = self.maps_by_room[room][is_mundane];
+        for (0..n) |i| {
+            for (0..n) |j| {
+                if (map[i][j] == '#') continue;
+                const pos = Pos.init(i, j);
+                for (dir_i, dir_j, 0..) |di, dj, side| {
+                    const edges = try graph.getOrPutValue(
+                        .init(recursion, room, side, pos),
+                        .empty,
+                    );
+                    // internal (side to side) edges
+                    // This is where everything would explode if we didn't get
+                    // the nice property of only having connections on 4 sides.
+                    for (0..dir_count) |other_side| {
+                        if (other_side == side) continue;
+                        const dist = ( //
+                            if (recursion > 0)
+                                dist_memo.get(.init(
+                                    recursion - 1,
+                                    map[i][j],
+                                    side,
+                                    other_side,
+                                    self.border_by_dir[other_side],
+                                )) orelse continue
+                            else
+                                0);
+                        try edges.value_ptr.append(
+                            gpa,
+                            .init(dist, other_side, pos),
+                        );
+                    }
+
+                    // external edges
+                    const ii = @as(i32, @intCast(i)) + di;
+                    const jj = @as(i32, @intCast(j)) + dj;
+                    if (ii < 0 or jj < 0 or ii >= n or jj >= n) continue;
+                    const ni = @as(usize, @intCast(ii));
+                    const nj = @as(usize, @intCast(jj));
+                    if (map[ni][nj] == '#') continue;
+                    const opposite_side = (side + 2) % dir_count;
+                    try edges.value_ptr.append(
+                        gpa,
+                        .init(1, opposite_side, .init(ni, nj)),
+                    );
+                }
+            }
+        }
+    }
+    fn recursiveDijkstra(
+        self: *const Self,
+        start_room: u8,
+        recursion_limit: usize,
+    ) !usize {
+        const n = self.n;
+        print(
+            "recursiveDijkstra: iterations: {} | size: {} -> {}\n",
+            .{ recursion_limit, n, std.math.pow(usize, n, recursion_limit) },
+        );
+        const gpa = self.gpa;
+        const border_by_dir = self.border_by_dir;
+        var dist_memo = DistMemo.init(gpa);
+        defer dist_memo.deinit();
+        var graph = Graph.init(gpa);
+        defer {
+            var vit = graph.valueIterator();
+            while (vit.next()) |v| v.deinit(gpa);
+            graph.deinit();
+        }
+
+        for (0..recursion_limit) |ri| {
+            for (self.rooms) |room| {
+                try self.buildGraph(ri, room, &graph, &dist_memo);
+                for (border_by_dir, 0..) |pos, side| {
+                    try self.dijkstra(ri, room, side, pos, &graph, &dist_memo);
+                }
+            }
+            const res = dist_memo.get(
+                .init(ri, start_room, 3, 1, border_by_dir[1]),
+            ) orelse unreachable;
+            print(
+                "\titeration {} | exit from {c} = {} steps\n",
+                .{ ri, start_room, res },
+            );
+        }
+
+        const ans = dist_memo.get(
+            .init(recursion_limit - 1, start_room, 3, 1, border_by_dir[1]),
+        ) orelse unreachable;
+        return ans;
     }
 };
 
@@ -507,7 +446,11 @@ pub fn main(init: std.process.Init) !void {
     var schematic = try Schematic.init(gpa, input_string);
     defer schematic.deinit();
     print("schematic:\n{f}", .{schematic});
+    schematic.recursivePrint('T', 2);
 
-    const ans = try schematic.recursiveDijkstra('T', 2);
+    // try schematic.playground();
+
+    const recursion_limit: usize = 10;
+    const ans = try schematic.recursiveDijkstra('T', recursion_limit);
     print("ans: {}\n", .{ans});
 }
