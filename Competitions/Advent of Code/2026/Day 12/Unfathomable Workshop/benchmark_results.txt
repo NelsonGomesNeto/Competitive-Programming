@@ -1,0 +1,36 @@
+Compiling code
+Benchmarking code
+	average: 368ms
+	median: 368ms
+	90pp (17.1): 379ms
+	95pp (18.05): 385ms
+Compiling code1_original
+Benchmarking code1_original
+	average: 718ms
+	median: 719ms
+	90pp (17.1): 729ms
+	95pp (18.05): 732ms
+Compiling code2_with_enums
+Benchmarking code2_with_enums
+	average: 633ms
+	median: 633ms
+	90pp (17.1): 652ms
+	95pp (18.05): 659ms
+Compiling code3_maps_simple_locality
+Benchmarking code3_maps_simple_locality
+	average: 628ms
+	median: 626ms
+	90pp (17.1): 639ms
+	95pp (18.05): 640ms
+Compiling code4_matrix_lib
+Benchmarking code4_matrix_lib
+	average: 581ms
+	median: 581ms
+	90pp (17.1): 590ms
+	95pp (18.05): 611ms
+Compiling code5_no_arraylist_on_graph
+Benchmarking code5_no_arraylist_on_graph
+	average: 515ms
+	median: 515ms
+	90pp (17.1): 526ms
+	95pp (18.05): 541ms
